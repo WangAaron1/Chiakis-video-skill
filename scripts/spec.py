@@ -4,7 +4,7 @@
   python -X utf8 scripts/spec.py --list            有哪些片种
 cut.py new 带 --type 会自动生成。片种由导演定，不猜。"""
 from pathlib import Path
-import argparse, datetime, json, re, sys
+import argparse, datetime, itertools, json, re, sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import crew
 
@@ -56,12 +56,16 @@ def build(kind, wish='', ask=()):
 
 def write(folder, kind, wish='', force=False):
     folder = Path(folder); path = folder / 'work/本片要求.md'
-    if path.exists() and not force:                                            # 用户改过的合同不覆盖：另存一份新稿
-        path = folder / f'work/本片要求_新生成_{datetime.datetime.now():%m%d_%H%M}.md'
     if not wish and (folder / 'wish.txt').exists(): wish = (folder / 'wish.txt').read_text('utf-8').strip()
     if not crew.path(folder).exists(): crew.write(folder)
-    text = build(kind, wish, [crew.ASK] if crew.pending(folder) else []); path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, 'utf-8')
-    return path, text
+    text = build(kind, wish, [crew.ASK] if crew.pending(folder) else []); path.parent.mkdir(parents=True, exist_ok=True)
+    if force: path.write_text(text, 'utf-8'); return path, text
+    draft = f'本片要求_新生成_{datetime.datetime.now():%m%d_%H%M}'                  # 用户改过的合同和草稿都不覆盖：另存一份，同一分钟里再存就加 _1、_2
+    for name in itertools.chain([path.name, f'{draft}.md'], (f'{draft}_{k}.md' for k in itertools.count(1))):
+        try:
+            with open(path.with_name(name), 'x', encoding='utf-8') as f: f.write(text)   # 'x'：已有就建不出来，两边同时存也不会盖掉谁
+            return path.with_name(name), text
+        except FileExistsError: pass
 
 
 def main():

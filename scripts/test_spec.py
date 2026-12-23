@@ -1,7 +1,7 @@
 """spec.py 的检查：每种片都真的生成一份《本片要求》，看开工要问的一条不少、不重复。python -X utf8 scripts/test_spec.py
 
 个人档换成临时的空文件夹，不受这台电脑上记过的默认分工和自己的片种包影响。"""
-import json, os, re, subprocess as sp, sys, tempfile
+import json, os, re, subprocess as sp, sys, tempfile, time
 from pathlib import Path
 sys.stdout.reconfigure(encoding='utf-8'); HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 T = tempfile.TemporaryDirectory(); ROOT = Path(T.name); HOME = ROOT / 'home'; HOME.mkdir()
@@ -54,6 +54,31 @@ run('crew.py', 'default', '--alone'); ok('记过默认分工：不再问', WHO n
 
 P = ROOT / 'MV'; page = P / 'work/本片要求.md'; page.write_text('用户改过的', 'utf-8'); run('spec.py', P, '--type', 'MV')
 ok('用户改过的《本片要求》不覆盖，另存一份', page.read_text('utf-8') == '用户改过的' and len(list((P / 'work').glob('本片要求_新生成_*.md'))) == 1)
+
+# 时间定在同一分钟：连着存、一起存，谁也不盖谁；--force 照旧覆盖
+SAME_MINUTE = '''import datetime, os, sys, time
+here, go = sys.argv[1:3]; del sys.argv[1:3]; sys.path.insert(0, here); import spec
+class Now(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None): return cls(2026, 1, 2, 3, 4)
+spec.datetime = type('M', (), {'datetime': Now, 'date': datetime.date})
+print('好了', flush=True)
+while not os.path.exists(go): time.sleep(0.001)
+spec.main()'''
+GO = ROOT / 'go'; GO.touch()
+def start(P, wish, *a, go=GO): return sp.Popen([sys.executable, '-X', 'utf8', '-c', SAME_MINUTE, str(HERE), str(go), str(P), '--type', 'MV', '--wish', wish, *a], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, encoding='utf-8', env=ENV)
+def saved(p): o = p.communicate(timeout=60)[0]; m = re.search(r'^已写入 (.+)$', o, re.M); return Path(m[1]) if not p.returncode and m else sys.exit(f'没存成：\n{o}')
+def wish(p): return re.search(r'^## .*原话\n\n(.+)', p.read_text('utf-8'), re.M)
+def disk(P, but=()): return {f.name: f.read_bytes() for f in (P / 'work').glob('*.md') if f not in but}
+def kept(files, wishes): return all((m := wish(p)) and m[1] == w for p, w in zip(files, wishes))
+
+P = new('同一分钟', 'MV', '--alone')[0]; page = P / 'work/本片要求.md'; page.write_bytes('用户改过的\r\n第二行\n'.encode()); raw = page.read_bytes()
+A = saved(start(P, '第一稿')); A.write_text(A.read_text('utf-8') + '\n人改过这份草稿\n', 'utf-8'); edited = A.read_bytes(); D = [A, saved(start(P, '第二稿')), saved(start(P, '第三稿'))]
+ok('同一分钟连存三次，三份各是各的', [p.name for p in D] == [f'本片要求_新生成_0102_0304{k}.md' for k in ('', '_1', '_2')], str(D))
+ok('　人改过的草稿没被盖', A.read_bytes() == edited); ok('　各稿留着各自的原话', kept(D, ['第一稿', '第二稿', '第三稿'])); ok('　原来的《本片要求》一个字节没变', page.read_bytes() == raw)
+was = disk(P); W = [f'一起存{k}' for k in range(8)]; go = ROOT / 'go2'; R = [start(P, w, go=go) for w in W]; [p.stdout.readline() for p in R]; time.sleep(0.1); go.touch(); F = [saved(p) for p in R]
+ok('八个一起存，八份各是各的', len(set(F)) == 8 and not set(F) & {*D, page} and kept(F, W), '\n'.join(map(str, F))); ok('　先前的草稿和原稿都没动', {k: v for k, v in disk(P).items() if k in was} == was)
+was = disk(P, [page]); f = saved(start(P, '强行覆盖', '--force')); ok('写明 --force 才覆盖原来那份，不另存', f == page and kept([page], ['强行覆盖']) and disk(P, [page]) == was)
 
 mine = HOME / '.chiaki-video/packs/我的片种'; mine.mkdir(parents=True); (mine / 'pack.json').write_text(json.dumps({'name': '我的片种', 'note': '测试', 'ask': ['给谁做的']}, ensure_ascii=False), 'utf-8')
 Q = new('自己的包', '我的片种')[1]; ok('用户自己加的片种：自己的问题和通用的都在', Q[:1] == ['给谁做的'] and len(Q) == 6, '\n'.join(Q))
