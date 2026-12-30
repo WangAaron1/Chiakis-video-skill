@@ -4,7 +4,7 @@
 
 <p align="center"><b>一句话，变成片。</b><br>说完那句话，句号就是播放键。</p>
 
-<p align="center"><a href="#开始">开始</a> · <a href="#审片室">审片室</a> · <a href="#素材库">素材库</a> · <a href="docs/install.md">安装说明</a> · <a href="CHANGELOG.md">更新记录</a> · R2</p>
+<p align="center"><a href="#开始">开始</a> · <a href="#审片室">审片室</a> · <a href="#素材库">素材库</a> · <a href="docs/install.md">安装说明</a> · <a href="CHANGELOG.md">更新记录</a> · R2.1</p>
 
 Chiaki Video 是给 AI Agent 用的做片技能。你说想做什么，Agent 当导演，把片子一格一格写成代码，再渲成带声音的视频。
 

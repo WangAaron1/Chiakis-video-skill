@@ -4,7 +4,7 @@
   python -I -X utf8 scripts/speed_shape.py cam.json [补量.json]
 - cam.json 是主尺；补量.json 只填主尺量不到的格，另列一栏，两把尺不混算（补量的绝对值常低一到三成）。
 - 首、末 = 镜头最前、最后 3 个有效帧的平均；谷 = 去掉首末各 1 帧后，3 帧滑动中位的最小值。单位 %W/s，帧号按片子自己的帧率。
-- 有初速：首 ≥ 1.5×谷 且 ≥ 10。不停：谷 ≥ 1。镜尾加：末 ≥ 1.3×谷、多出 ≥ 2、谷底在末 3 帧之前。几条线只用来分类，不是过关线。
+- 有初速：首 ≥ 1.5×谷 且 ≥ 10。谷 < 1 记「停」，1–10 记「慢段偏低」（先看像不像停住，见 分镜与运镜.md「慢段多慢」），10 以上记「不停」。镜尾加：末 ≥ 1.3×谷、多出 ≥ 2、谷底在末 3 帧之前。几条线只用来分类，不是过关线。
 - 读数是整幅的：物体自己动、版面层大动、四周拉丝都会算进来。判「合格」前跟踪一个不动的东西再核一次。
 - 从最快落到一成用几帧看 speed_asym.py。
 """
@@ -21,7 +21,7 @@ def read3(fr, v):
     m = np.array([np.median(v[max(0, i - 1):i + 2]) for i in range(len(v))])
     i = 1 + int(np.argmin(m[1:-1]))
     a, z, g = v[:3].mean(), v[-3:].mean(), m[i]
-    return dict(a=a, g=g, z=z, gf=fr[i], start=a >= 1.5 * g and a >= 10, moving=g >= 1,
+    return dict(a=a, g=g, z=z, gf=fr[i], start=a >= 1.5 * g and a >= 10, moving=g >= 1, low=g < 10,
                 end=z >= 1.3 * g and z - g >= 2 and i < len(v) - 3)
 
 
@@ -29,7 +29,7 @@ def line(r):
     if r is None:
         return '有效帧不够，量不了'
     return (f"{r['a']:.0f} / {r['g']:.1f}@F{r['gf']} / {r['z']:.0f}  "
-            f"{'有初速' if r['start'] else '无初速'}·{'不停' if r['moving'] else '停'}·{'镜尾加' if r['end'] else '镜尾不加'}")
+            f"{'有初速' if r['start'] else '无初速'}·{'停' if not r['moving'] else '慢段偏低' if r['low'] else '不停'}·{'镜尾加' if r['end'] else '镜尾不加'}")
 
 
 def main():

@@ -6,7 +6,7 @@
  * 加载：engine.js、gsap、ez.js 之后，用它的段落之前：<script src="lib/glide.js"></script>
  * 也能在 node 里算机位键交给 Blender：const { glide } = require('<skill>/assets/template/lib/glide.js')
  *
- *   const g = T3.glide({ f0: 388, n: 55, v0: 62, vm: 2.6, v1: 58, t1: 25, t3: 24 });
+ *   const g = T3.glide({ f0: 388, n: 55, v0: 60, vm: 13, v1: 60, t1: 22, t3: 20 });
  *     f0 起帧（工程绝对帧）；n 整句几格；v0 首速、vm 谷底、v1 末速，单位 %W/s（画面每秒走画宽的百分之几），只算机位；
  *     t1 减速几格、t3 加速几格，中间 n − t1 − t3 格停在谷底速度；写 0 = 没有那一半（只减不加、只加不减）；fps 默认 24
  *   g.x(f)   从 f0 起走过的 %W；f 可以是小数（快门子帧照取）；出了 f0 … f0+n 按谷底速度接着走
