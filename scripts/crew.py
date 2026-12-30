@@ -155,10 +155,20 @@ def send(p):
 
 
 def done(p):
+    """只认这一轮的「交回」：那一节要在，该填的每行一次、不空。不合格就停，任务书一个字不动"""
     s = state(p)[0]
     if s not in (SENT, DOING, REDO): sys.exit(f'这份现在是「{s}」' + ('，导演还没发' if s == DRAFT else '，不用再交'))
-    t = p.read_text('utf-8-sig'); back = t[t.rfind('\n## 交回（'):]
-    empty = re.findall(r'^- ([^：\n]+)：[ \t]*$(?!\n[ \t]+\S)', back, re.M)
+    t = p.read_text('utf-8-sig'); turns = [(int(m[1]), m.start()) for m in re.finditer(r'^## (?:返修 |交回（第 )(\d+)', t, re.M)]
+    n = max((k for k, _ in turns), default=0); top = next((i for k, i in turns if k == n), 0)      # 第几次返修（0 是头一回交），这一轮从哪开始
+    if s == REDO and not n: sys.exit('导演写的「返修」和下面的「交回」都不见了，先向导演要回来，改完再交')
+    need = ('改了哪些文件', '改前改后看哪几格', '没做到的') if n else ('改了、加了哪些文件', '在哪看、看哪几格', '自己定的事', '没做到的、没查过的')      # 和 redo、brief 写出去的一样
+    at = [m.start() for m in re.finditer(r'^## 交回[^\S\n]*(?:（|$)', t, re.M) if m.start() >= top]
+    if not at: sys.exit('这一轮的「交回」不见了' + ('，上一轮填过的不算' if n else '') + '。在最后补上这几行，填好再交：\n\n## 交回（' + (f'第 {n} 次返修' if n else '搭档填，没有就写没有') + '）\n\n' + '\n'.join(f'- {k}：' for k in need))
+    back = t[at[-1]:]; has = [k.strip() for k in re.findall(r'^- ([^：\n]+)：', back, re.M)]
+    lost = [k for k in need if k not in has]; twice = [k for k in need if has.count(k) > 1]
+    if lost: sys.exit('「交回」少了这几行，照原样补上再填，没有就写没有：\n' + '\n'.join(f'- {k}：' for k in lost))
+    if twice: sys.exit('「交回」里同一行写了不止一次，各留一行：' + '、'.join(twice))
+    empty = re.findall(r'^- ([^：\n]+)：[^\S\n]*$(?!\n[^\S\n]+\S)', back, re.M)
     if empty: sys.exit('「交回」还有空着的，没有就写没有：' + '、'.join(empty))
     mark(p, BACK); print('交回了，等导演验收。')
 
