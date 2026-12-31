@@ -80,6 +80,52 @@ was = disk(P); W = [f'一起存{k}' for k in range(8)]; go = ROOT / 'go2'; R = [
 ok('八个一起存，八份各是各的', len(set(F)) == 8 and not set(F) & {*D, page} and kept(F, W), '\n'.join(map(str, F))); ok('　先前的草稿和原稿都没动', {k: v for k, v in disk(P).items() if k in was} == was)
 was = disk(P, [page]); f = saved(start(P, '强行覆盖', '--force')); ok('写明 --force 才覆盖原来那份，不另存', f == page and kept([page], ['强行覆盖']) and disk(P, [page]) == was)
 
+# 全空的工程同时开工两次：两边都要写 分工.md，都得成，也不留下写了一半的东西
+MEET = SAME_MINUTE.replace('spec.main()', """import crew; swap = os.replace; me = f'{go}_{os.getpid()}'
+def here(): d, b = os.path.split(go); return sorted(f for f in os.listdir(d) if f.startswith(b + '_') and not f.endswith('_换好'))
+def until(c):
+    end = time.time() + 20
+    while not c() and time.time() < end: time.sleep(0.001)
+def meet(a, b):                                                                # 两边都写好旁边那份了，再一前一后换名
+    os.replace = swap; open(me, 'x').close(); until(lambda: len(here()) == 2); first = os.path.join(os.path.dirname(go), here()[0])
+    if first != me: until(lambda: os.path.exists(first + '_换好')); return swap(a, b)
+    try: return swap(a, b)
+    finally: open(me + '_换好', 'x').close()
+os.replace = meet; spec.main()""")
+SHUT = SAME_MINUTE.replace('spec.main()', """import pathlib; take = pathlib.Path.read_text; left = [3]
+def busy(p, *a, **k):                                                          # 另一边正好在换名：头三次读 分工.md 被拒
+    if p.parts[-2:] == ('work', '分工.md') and left[0]: left[0] -= 1; raise PermissionError(13, '正在换名', str(p))
+    return take(p, *a, **k)
+pathlib.Path.read_text = busy; spec.main()""")
+WHOLE = (ROOT / 'MV/work/分工.md').read_bytes(); SPARE = '本片要求_新生成_0102_0304.md'
+def cold(name, code, here=HERE):
+    """返回哪里不对，空的就是都对"""
+    P = ROOT / name; P.mkdir(); go = ROOT / f'{name}_go'; W = [f'{name}甲', f'{name}乙']
+    R = [sp.Popen([sys.executable, '-X', 'utf8', '-c', code, str(here), str(go), str(P), '--type', 'MV', '--wish', w], stdout=sp.PIPE, stderr=sp.STDOUT, text=True, encoding='utf-8', env=ENV) for w in W]
+    [p.stdout.readline() for p in R]; go.touch(); O = [p.communicate(timeout=60)[0] for p in R]; F = [P / 'work' / f for f in ('本片要求.md', SPARE)]
+    if any(p.returncode for p in R): return '有一边报错：' + ' ／ '.join(o.strip().splitlines()[-1] for p, o in zip(R, O) if p.returncode)
+    if {f.name for f in (P / 'work').iterdir()} != {'分工.md', *(f.name for f in F)}: return '多了或少了：' + '、'.join(f.name for f in (P / 'work').iterdir())
+    if {m[1] for m in map(wish, F) if m} != set(W) or not all(WHO in '\n'.join(asked(f)) for f in F): return '两份草稿没有各留各的原话'
+    return '' if (P / 'work/分工.md').read_bytes() == WHOLE else '分工.md 不完整'
+bad = cold('同时换名', MEET); ok('空工程同时开工两次，都写到换名那一步：都成', not bad, bad)
+bad = cold('读时换名', SHUT); ok('空工程同时开工两次，读的时候另一边正在换名：都成', not bad, bad)
+bad = [b for b in (cold(f'同时开工{k}', SAME_MINUTE) for k in range(10)) if b]; ok('空工程同时开工两次，自然抢，连做十组：都成', not bad, f'{len(bad)} 组不成：{bad[:1]}')
+
+import crew as C
+def store(what, fails, text):
+    """换名先被挡 fails 次再放行，看存没存成、旁边留没留东西"""
+    P = ROOT / what; P.mkdir(); p = P / '分工.md'; p.write_text('原来的', 'utf-8'); [(P / f).write_text('别人的', 'utf-8') for f in ('分工.md.tmp', '分工.md.1_别人.tmp')]; left = [fails]; swap, nap = os.replace, time.sleep
+    def shut(a, b):
+        if left[0]: left[0] -= 1; raise PermissionError('占着')
+        return swap(a, b)
+    os.replace, time.sleep = shut, lambda s: None
+    try: C.save(p, text); out = '存成'
+    except SystemExit as e: out = str(e)
+    finally: os.replace, time.sleep = swap, nap
+    others = {f.name: f.read_text('utf-8') for f in P.iterdir() if f != p}; return out, p.read_text('utf-8'), others == {'分工.md.tmp': '别人的', '分工.md.1_别人.tmp': '别人的'}
+r = store('被占一会儿', 3, '新的'); ok('文件被占一会儿：等到了照样存，别人的临时文件不碰', r == ('存成', '新的', True), str(r))
+r = store('一直被占', 99, '新的'); ok('文件一直被占：说清楚，原来的不动，自己的临时文件收走', r[0].startswith('写不进') and r[1:] == ('原来的', True), str(r))
+
 mine = HOME / '.chiaki-video/packs/我的片种'; mine.mkdir(parents=True); (mine / 'pack.json').write_text(json.dumps({'name': '我的片种', 'note': '测试', 'ask': ['给谁做的']}, ensure_ascii=False), 'utf-8')
 Q = new('自己的包', '我的片种')[1]; ok('用户自己加的片种：自己的问题和通用的都在', Q[:1] == ['给谁做的'] and len(Q) == 6, '\n'.join(Q))
 print('没过的', n); sys.exit(bool(n))

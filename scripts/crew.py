@@ -46,7 +46,7 @@ def tiers(): return {r['档'].strip('*'): r['是什么样的'] for r in table((R
 
 
 def conf():
-    try: return json.loads(CONFIG.read_text('utf-8-sig'))
+    try: return json.loads(load(CONFIG))
     except FileNotFoundError: return {}
 
 
@@ -54,12 +54,26 @@ def default(): return conf().get('crew')
 
 
 def save(p, text):
-    """先写旁边再换名：另一边正好在读，也不会读到半份"""
-    p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + '.tmp'); t.write_text(text, 'utf-8')
-    for _ in range(20):
-        try: return os.replace(t, p)
-        except PermissionError: time.sleep(0.1)
-    sys.exit(f'写不进 {p}：可能正被别的程序打开')
+    """先写旁边再换名：另一边正好在读，也不会读到半份。旁边那份各起各的名字，两边同时存也不撞；存没存成都只收走自己的"""
+    p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(f'{p.name}.{os.getpid()}_{os.urandom(4).hex()}.tmp'); f = open(t, 'x', encoding='utf-8')
+    try:
+        with f: f.write(text)
+        for _ in range(20):
+            try: return os.replace(t, p)
+            except PermissionError: time.sleep(0.1)
+        sys.exit(f'写不进 {p}：可能正被别的程序打开')
+    finally:
+        try: t.unlink()
+        except OSError: pass                                                   # 换名成了，旁边就没有了
+
+
+def load(p):
+    """读会被 save 换掉的文件：另一边正好在换名的那一下读不到，等一等再读"""
+    for k in range(20):
+        try: return p.read_text('utf-8-sig')
+        except PermissionError:
+            if k == 19: raise
+            time.sleep(0.05)
 
 
 # ---- 谁做哪一块 ----
@@ -101,7 +115,7 @@ def write(folder, d=None):
 def read(folder):
     p = path(folder)
     if not p.exists(): sys.exit(f'这个工程还没定谁来做：先运行 crew.py set "{Path(folder).as_posix()}" --alone，或 --with 搭档')
-    t = p.read_text('utf-8-sig'); m = re.search(r'^做法：(.+)$', t, re.M); return m[1] if m else '', {r['哪一块']: r['谁做'] for r in table(t, '哪一块')}
+    t = load(p); m = re.search(r'^做法：(.+)$', t, re.M); return m[1] if m else '', {r['哪一块']: r['谁做'] for r in table(t, '哪一块')}
 
 
 def pending(folder): return path(folder).exists() and '还没选' in read(folder)[0]
@@ -114,7 +128,7 @@ def absolute(text):
 
 
 def state(p):
-    t = p.read_text('utf-8-sig'); a, b = (re.search(rf'^{k}：([^（\n]+?)\s*(?:（|$)', t, re.M) for k in ('状态', '交给')); return a[1] if a else DRAFT, b[1] if b else ''
+    t = load(p); a, b = (re.search(rf'^{k}：([^（\n]+?)\s*(?:（|$)', t, re.M) for k in ('状态', '交给')); return a[1] if a else DRAFT, b[1] if b else ''
 
 
 def turn(t):
@@ -142,7 +156,7 @@ def part(t, n):
 
 def mark(p, s, extra='', n=None):
     """改状态，第几次返修跟着走，只有 redo 会给新的"""
-    t = p.read_text('utf-8-sig'); n = turn(t) if n is None else n; new = re.sub(r'^状态：.*$', f'状态：{s}（{datetime.datetime.now():%m-%d %H:%M}' + (f'，第 {n} 次返修' if n else '，头一回') + '）', t, count=1, flags=re.M)
+    t = load(p); n = turn(t) if n is None else n; new = re.sub(r'^状态：.*$', f'状态：{s}（{datetime.datetime.now():%m-%d %H:%M}' + (f'，第 {n} 次返修' if n else '，头一回') + '）', t, count=1, flags=re.M)
     if new == t and '状态：' not in t: sys.exit(f'{p.name} 不是任务书：里面没有「状态：」那一行')
     save(p, new + extra)
 
@@ -173,7 +187,7 @@ def brief(folder, job, what=''):
 
 
 def send(p):
-    n = p.read_text('utf-8-sig').count(BLANK); s, who = state(p)
+    n = load(p).count(BLANK); s, who = state(p)
     if n: sys.exit(f'还有 {n} 处「{BLANK}…）」空着，对方看不到这段对话，填完再发')
     if s in (BACK, OK): sys.exit(f'这份已经是「{s}」；要退回去改用 redo')
     mark(p, SENT); folder = p.resolve().parents[2].as_posix()
@@ -184,7 +198,7 @@ def done(p):
     """只认这一轮：返修时导演的话要在，「交回」那一节要在，该填的每行一次、不空。不合格就停，任务书一个字不动"""
     s = state(p)[0]
     if s not in (SENT, DOING, REDO): sys.exit(f'这份现在是「{s}」' + ('，导演还没发' if s == DRAFT else '，不用再交'))
-    t = p.read_text('utf-8-sig'); n = turn(t); need = AGAIN if n else FIRST; words, back = part(t, n)
+    t = load(p); n = turn(t); need = AGAIN if n else FIRST; words, back = part(t, n)
     blank = '## 交回（' + (f'第 {n} 次返修' if n else '搭档填，没有就写没有') + '）\n\n' + '\n'.join(f'- {k}：' for k in need)
     if n and not words: sys.exit(f'导演写的「返修 {n}」不见了，上一轮填过的不算。先向导演要回来，照这样补在最后，填好再交：\n\n## 返修 {n}\n\n导演的话\n\n{blank}')
     if back is None: sys.exit('这一轮的「交回」不见了' + ('，上一轮填过的不算' if n else '') + f'。在最后补上这几行，填好再交：\n\n{blank}')
@@ -205,7 +219,7 @@ def wait(folder, who, hours):
         got = [p for p in briefs(folder) if (lambda s: s[0] in want and (not who or s[1] == who))(state(p))]
         if got:
             for p in got:
-                print(f'\n==== {p.resolve().as_posix()}\n' + p.read_text('utf-8-sig'))
+                print(f'\n==== {p.resolve().as_posix()}\n' + load(p))
                 if who: mark(p, DOING)
             print('\n做完一份，再运行一次 wait 等下一份。' if who else '\n先看画面再验收：accept 任务书，或 redo 任务书 "哪里不对"。验完再运行一次 wait。'); return
         if time.time() > end: print('到时间了，没有新的。还要等就再运行一次。'); return
@@ -222,7 +236,7 @@ def redo(p, why):
     s, who = state(p)
     if s not in (BACK, OK): sys.exit(f'这份现在是「{s}」，还没交回，不用退')
     if not why.strip(): sys.exit('写清哪里不对再退，搭档只看得到这一句')
-    n = turn(p.read_text('utf-8-sig')) + 1
+    n = turn(load(p)) + 1
     mark(p, REDO, f'\n## 返修 {n}\n\n{plain(why)}\n\n{NOTE}\n\n## 交回（第 {n} 次返修）\n\n' + ''.join(f'- {k}：\n' for k in AGAIN), n)
     print(f'退回去了，第 {n} 次。' + (f'\n已经退过两次：再不对就收回来自己改（在 work/分工.md 把这一块改成{BOSS}）。' if n >= 2 else ''))
 
@@ -230,7 +244,7 @@ def redo(p, why):
 def show(folder):
     how, A = read(folder); print(f'做法：{how}'); [print(f'  {k}：{v}') for k, v in A.items()]
     for p in briefs(folder):
-        t = p.read_text('utf-8-sig'); n = t.count(BLANK); m = re.search(r'^状态：(.+)$', t, re.M); print(f'  {p.name}　{m[1] if m else ""}' + (f'　还有 {n} 处没填' if n else ''))
+        t = load(p); n = t.count(BLANK); m = re.search(r'^状态：(.+)$', t, re.M); print(f'  {p.name}　{m[1] if m else ""}' + (f'　还有 {n} 处没填' if n else ''))
 
 
 def options(p):
@@ -262,7 +276,7 @@ def main():
         c = conf(); d = None if a.clear else chosen(a) or sys.exit('要写 --alone，或 --with 搭档；忘掉默认用 --clear')
         if d and d.get('split') == '按段落': d['give'] = []                                   # 段落每支片不一样，不记
         c.pop('crew', None); c.update({'crew': d} if d else {}); save(CONFIG, json.dumps(c, ensure_ascii=False, indent=1)); print('以后默认：' + said(d) if d else '忘掉了，下次开片会再问')
-    elif a.do == 'brief': p = brief(a.folder, a.job, a.what); print(f'{p.as_posix()}\n还有 {p.read_text("utf-8").count(BLANK)} 处「{BLANK}…）」，填完用 send 发出去')
+    elif a.do == 'brief': p = brief(a.folder, a.job, a.what); print(f'{p.as_posix()}\n还有 {load(p).count(BLANK)} 处「{BLANK}…）」，填完用 send 发出去')
     elif a.do == 'send': send(a.file)
     elif a.do == 'done': done(a.file)
     elif a.do == 'accept': accept(a.file)
