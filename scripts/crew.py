@@ -23,6 +23,8 @@ REFS = SKILL / 'references'; PAGE = REFS / '分工.md'; CONFIG = Path.home() / '
 SPLITS = ('想做分开', '按工种', '按段落'); BOSS = '导演'; WHOLE = '整段'; BLANK = '（填：'
 ASK = '这支片谁来做：① 我一个 Agent 从头做完（默认）　② 两个 Agent 分工：另一个是谁（例如 Codex、反重力、Claude Code），怎么分（想做分开：我想、它做；按工种；按段落）'
 DRAFT, SENT, DOING, BACK, REDO, OK = '草稿', '已发', '在做', '交回', '返修', '验收'
+FIRST, AGAIN = ('改了、加了哪些文件', '在哪看、看哪几格', '自己定的事', '没做到的、没查过的'), ('改了哪些文件', '改前改后看哪几格', '没做到的')      # 「交回」要填的：头一回、返修
+NOTE = '没点到的不动。改完把下面填好，再运行一次 done。'
 
 
 def cells(line): return [c.strip() for c in line.strip().strip('|').split('|')]
@@ -115,10 +117,34 @@ def state(p):
     t = p.read_text('utf-8-sig'); a, b = (re.search(rf'^{k}：([^（\n]+?)\s*(?:（|$)', t, re.M) for k in ('状态', '交给')); return a[1] if a else DRAFT, b[1] if b else ''
 
 
-def mark(p, s, extra=''):
-    t = p.read_text('utf-8-sig'); n = re.sub(r'^状态：.*$', f'状态：{s}（{datetime.datetime.now():%m-%d %H:%M}）', t, count=1, flags=re.M)
-    if n == t and '状态：' not in t: sys.exit(f'{p.name} 不是任务书：里面没有「状态：」那一行')
-    save(p, n + extra)
+def turn(t):
+    """第几次返修，0 是头一回。以「状态」那行记着的为准，正文删成什么样都不变；旧任务书没记，才照正文里的标题数"""
+    line = (re.search(r'^状态：.*$', t, re.M) or [''])[0]; m = re.search(r'第 (\d+) 次返修', line)
+    if m or '头一回' in line: return int(m[1]) if m else 0
+    return max([int(line.startswith(f'状态：{REDO}')), *(int(a or b) for a, b in re.findall(r'^## (?:返修 (\d+)[^\w\n]*(?:（.*）[^\w\n]*)?|交回（第 (\d+) 次返修.*）[^\w\n]*)$', t, re.M))])
+
+
+def plain(text):
+    """导演的话里要是有「## 返修」「## 交回」这样的标题，前面空一格，免得和任务书自己的混了"""
+    return re.sub(r'^(?=## (?:返修|交回))', ' ', text.strip(), flags=re.M)
+
+
+def part(t, n):
+    """第 n 次的两样东西：导演的话、搭档填的那一节。标着别的轮次的、夹着别的「交回」的都不算；没有那一节给 None"""
+    H = list(re.finditer(r'^## (?:返修 \d+[^\w\n]*(?:（.*）[^\w\n]*)?$|交回[^\S\n]*(?:（(.*)|$))', t, re.M)); ends = [m.start() for m in H[1:]] + [len(t)]
+    hand = [(m.start(), t[m.end():e], m[1] or '', re.match(r'第\s*(\d+)\s*次返修', m[1] or '')) for m, e in zip(H, ends) if m[0].startswith('## 交回')]
+    told = [(m.start(), m.end()) for m in re.finditer(rf'^## 返修 {n}(?!\d).*$', t, re.M)] if n else [(-1, 0)]
+    mine = [h for h in hand if h[3] and int(h[3][1]) == n] or [h for h in hand if not h[3] and not (n and h[2].startswith('搭档填')) and any(a < h[0] for a, _ in told)]
+    if not mine: return t[told[-1][1]:].replace(NOTE, '').strip() if told else '', None
+    at, back = mine[-1][:2]; prev = max((h[0] for h in hand if h[0] < at and re.search(rf'^- (?:{"|".join(FIRST + AGAIN)})：', h[1], re.M)), default=-1) if n else -1
+    return next((t[b:at].replace(NOTE, '').strip() for a, b in told if prev < a < at or not n), ''), back
+
+
+def mark(p, s, extra='', n=None):
+    """改状态，第几次返修跟着走，只有 redo 会给新的"""
+    t = p.read_text('utf-8-sig'); n = turn(t) if n is None else n; new = re.sub(r'^状态：.*$', f'状态：{s}（{datetime.datetime.now():%m-%d %H:%M}' + (f'，第 {n} 次返修' if n else '，头一回') + '）', t, count=1, flags=re.M)
+    if new == t and '状态：' not in t: sys.exit(f'{p.name} 不是任务书：里面没有「状态：」那一行')
+    save(p, new + extra)
 
 
 def briefs(folder): return sorted((Path(folder) / 'work/搭档').glob('*.md'))
@@ -132,17 +158,17 @@ def brief(folder, job, what=''):
     c = C.get(job) or C[WHOLE]; see = job == '查片'; wish = folder / 'wish.txt'
     name = re.sub(r'[\\/:*?"<>|\s]+', '_', f'{job}_{who}'); p = folder / f'work/搭档/{name}.md'; k = 2
     while p.exists(): p = folder / f'work/搭档/{name}_{k}.md'; k += 1
-    out = [f'# 任务书：{job}', '', f'状态：{DRAFT}', f'交给：{who}', '', '你看不到导演和用户的对话，需要知道的都写在这里。不清楚的先问导演，不猜。', '', '## 这支片', '', f'- 工程：`{folder.as_posix()}`']
+    out = [f'# 任务书：{job}', '', f'状态：{DRAFT}（头一回）', f'交给：{who}', '', '你看不到导演和用户的对话，需要知道的都写在这里。不清楚的先问导演，不猜。', '', '## 这支片', '', f'- 工程：`{folder.as_posix()}`']
     if see: out += [f'- 看哪个文件：{BLANK}成片或抽帧拼图的完整地址）', '- 先不看分镜、方案和代码。写完「第一眼」再向导演要分镜来对。']
-    else: out += [f'- 用户的话：{wish.read_text("utf-8").strip()}' if wish.exists() else f'- 用户的话：{BLANK}原话）', f'- 必须守的：`{(folder / "work/本片要求.md").as_posix()}`', f'- 谁做哪一块：`{path(folder).as_posix()}`']
-    out += ['', '## 你做什么', '', what.strip() or ('看一遍，告诉导演观众会怎么看。' if see else f'{BLANK}一两句，要做出什么）'), '']
+    else: out += [f'- 用户的话：{plain(wish.read_text("utf-8"))}' if wish.exists() else f'- 用户的话：{BLANK}原话）', f'- 必须守的：`{(folder / "work/本片要求.md").as_posix()}`', f'- 谁做哪一块：`{path(folder).as_posix()}`']
+    out += ['', '## 你做什么', '', plain(what) or ('看一遍，告诉导演观众会怎么看。' if see else f'{BLANK}一两句，要做出什么）'), '']
     if see: out += ['第一眼：看见了什么，记住了什么，在第几格跟丢了。写完再逐条列问题。', '']
     else: out += [f'- 用在哪几格：{BLANK}起止帧号）', f'- 照着哪张图、哪一段：{BLANK}完整地址和帧号）', f'- 必须有的、至少做到多少：{BLANK}能数的写数）', f'- 不能动的、不能出现的：{BLANK}没有就写没有）', f'- 哪些由你自己定：{BLANK}没有就写没有）', '', '## 先读', '', absolute(c['先读']), '']
     out += ['## 用哪档模型', '', f'{c["用哪档"]}：{tiers()[c["用哪档"]]}。各家名字不同，照意思对你自己的；不能挑就用现在的。', '']
     out += ['## 只动这里', '', f'{c["只动哪里"]}。别的文件只读' + ('' if c is C[WHOLE] else '，尤其是 `web/index.html`、`web/timeline.js` 和导演的段落') + '。', '', '## 交回什么', '', c['交回什么'], '', '## 怎么算过', '', absolute(c['怎么算过']), '', '## 规矩', '',
         '- 有更好的主意就提，写在「自己定的事」里；要改方向，先问导演。', '- 花钱、下载、删除、对外发布，只做这份任务书里写明「用户同意」和数目的；别的写在交回里，由导演去问用户。',
         f'- 浏览器和 Blender 的渲染都经 `{(SKILL / "scripts/run_queue.py").as_posix()}` 排队，两个 Agent 共用一条队；停进程只停自己开的。', '- 做不到的照实写，不拿占位的东西充数。',
-        f'- 做完把下面四行填好，运行：`python -X utf8 "{ME}" done "{p.as_posix()}"`', '', '## 交回（搭档填，没有就写没有）', '', '- 改了、加了哪些文件：', '- 在哪看、看哪几格：', '- 自己定的事：', '- 没做到的、没查过的：', '']
+        f'- 做完把下面四行填好，运行：`python -X utf8 "{ME}" done "{p.as_posix()}"`', '', '## 交回（搭档填，没有就写没有）', '', *[f'- {k}：' for k in FIRST], '']
     save(p, '\n'.join(out)); return p
 
 
@@ -155,16 +181,14 @@ def send(p):
 
 
 def done(p):
-    """只认这一轮的「交回」：那一节要在，该填的每行一次、不空。不合格就停，任务书一个字不动"""
+    """只认这一轮：返修时导演的话要在，「交回」那一节要在，该填的每行一次、不空。不合格就停，任务书一个字不动"""
     s = state(p)[0]
     if s not in (SENT, DOING, REDO): sys.exit(f'这份现在是「{s}」' + ('，导演还没发' if s == DRAFT else '，不用再交'))
-    t = p.read_text('utf-8-sig'); turns = [(int(m[1]), m.start()) for m in re.finditer(r'^## (?:返修 |交回（第 )(\d+)', t, re.M)]
-    n = max((k for k, _ in turns), default=0); top = next((i for k, i in turns if k == n), 0)      # 第几次返修（0 是头一回交），这一轮从哪开始
-    if s == REDO and not n: sys.exit('导演写的「返修」和下面的「交回」都不见了，先向导演要回来，改完再交')
-    need = ('改了哪些文件', '改前改后看哪几格', '没做到的') if n else ('改了、加了哪些文件', '在哪看、看哪几格', '自己定的事', '没做到的、没查过的')      # 和 redo、brief 写出去的一样
-    at = [m.start() for m in re.finditer(r'^## 交回[^\S\n]*(?:（|$)', t, re.M) if m.start() >= top]
-    if not at: sys.exit('这一轮的「交回」不见了' + ('，上一轮填过的不算' if n else '') + '。在最后补上这几行，填好再交：\n\n## 交回（' + (f'第 {n} 次返修' if n else '搭档填，没有就写没有') + '）\n\n' + '\n'.join(f'- {k}：' for k in need))
-    back = t[at[-1]:]; has = [k.strip() for k in re.findall(r'^- ([^：\n]+)：', back, re.M)]
+    t = p.read_text('utf-8-sig'); n = turn(t); need = AGAIN if n else FIRST; words, back = part(t, n)
+    blank = '## 交回（' + (f'第 {n} 次返修' if n else '搭档填，没有就写没有') + '）\n\n' + '\n'.join(f'- {k}：' for k in need)
+    if n and not words: sys.exit(f'导演写的「返修 {n}」不见了，上一轮填过的不算。先向导演要回来，照这样补在最后，填好再交：\n\n## 返修 {n}\n\n导演的话\n\n{blank}')
+    if back is None: sys.exit('这一轮的「交回」不见了' + ('，上一轮填过的不算' if n else '') + f'。在最后补上这几行，填好再交：\n\n{blank}')
+    has = [k.strip() for k in re.findall(r'^- ([^：\n]+)：', back, re.M)]
     lost = [k for k in need if k not in has]; twice = [k for k in need if has.count(k) > 1]
     if lost: sys.exit('「交回」少了这几行，照原样补上再填，没有就写没有：\n' + '\n'.join(f'- {k}：' for k in lost))
     if twice: sys.exit('「交回」里同一行写了不止一次，各留一行：' + '、'.join(twice))
@@ -197,8 +221,9 @@ def accept(p):
 def redo(p, why):
     s, who = state(p)
     if s not in (BACK, OK): sys.exit(f'这份现在是「{s}」，还没交回，不用退')
-    n = p.read_text('utf-8-sig').count('\n## 返修 ') + 1
-    mark(p, REDO, f'\n## 返修 {n}\n\n{why.strip()}\n\n没点到的不动。改完把下面填好，再运行一次 done。\n\n## 交回（第 {n} 次返修）\n\n- 改了哪些文件：\n- 改前改后看哪几格：\n- 没做到的：\n')
+    if not why.strip(): sys.exit('写清哪里不对再退，搭档只看得到这一句')
+    n = turn(p.read_text('utf-8-sig')) + 1
+    mark(p, REDO, f'\n## 返修 {n}\n\n{plain(why)}\n\n{NOTE}\n\n## 交回（第 {n} 次返修）\n\n' + ''.join(f'- {k}：\n' for k in AGAIN), n)
     print(f'退回去了，第 {n} 次。' + (f'\n已经退过两次：再不对就收回来自己改（在 work/分工.md 把这一块改成{BOSS}）。' if n >= 2 else ''))
 
 
