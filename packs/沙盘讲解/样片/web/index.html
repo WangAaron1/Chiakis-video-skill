@@ -16,7 +16,7 @@
   #t3-time { font: 13px Consolas, monospace; min-width: 300px; }
   body.bare #bar { display: none; }
 </style>
-<script>window.T3_CONFIG = { fps: 24, start: 0, end: 30, holdTimeout: 25, audio: 'assets/voice/voice.wav', audioOffset: 0 };</script>
+<script>window.T3_CONFIG = { fps: 24, start: 0, end: 30, holdTimeout: 25 };</script>
 </head>
 <body>
 <div id="wrap"><div id="stage"></div></div>
@@ -27,8 +27,8 @@
   T3.hold(new Promise((res, rej) => { window.T3_FILM3D_OK = res; setTimeout(() => rej(new Error('film3d_boot.mjs did not load')), 20000); }));
 </script>
 <script type="module" src="lib/film3d_boot.mjs"></script>
-<script src="assets/voice/cues.js"></script>
 <script src="segments/sandtable.js"></script>
+<script src="segments/dc.js"></script>
 <script src="segments/hakimi.js"></script>
 <script src="segments/overlay.js"></script>
 </body>

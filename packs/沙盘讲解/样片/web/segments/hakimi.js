@@ -27,7 +27,7 @@
 
   let THREE, renderer, composer, bloom, cam, scene, oScene, oCam, bgCanvas, bgCtx, bgTex, bgMesh, bgMat;
   let star, starRing, tile, tileRim, nodeO, nodeP, bar, eyes = [], dots = [], groundMat, grid, scanRing;
-  let sats = [], starFrom, starLight;
+  let sats = [], starFrom, starLight, dcK = null;
   const clipPlane = { p: null };
 
   function makeStarShape(r1, r2) {
@@ -160,6 +160,14 @@
       const dir = ndc.sub(cam.position).normalize(), k = (1.5 - cam.position.z) / dir.z;
       starFrom = cam.position.clone().add(dir.multiplyScalar(k));
       window.HAKIMI = { cam, sats, project: (v) => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H, p.z]; } };
+      // 新中心：数据中心（dc.js，傻龙）。有它就停用旧 logo 中心与旧卫星
+      if (window.DCKit) {
+        dcK = window.DCKit.create({ THREE, scene, GROUND, clip: clipPlane.p, colors: { or: C.or, pu: C.pu, bar: C.bar } });
+        for (const o of [tile, tileRim, nodeO, nodeP, bar, ...eyes, ...dots]) o.parent.remove(o);
+        for (const o of sats) { scene.remove(o.g, o.link, o.ld); }
+        const colMap = Object.fromEntries(SATS.map((x) => [x.name, x.col]));
+        window.HAKIMI.sats = dcK.sats.map((s) => ({ g: s.g, s: { name: s.name, col: s.col != null ? s.col : (colMap[s.name] ?? 0xa993e6) } }));
+      }
     },
 
     render(t) {
@@ -190,10 +198,10 @@
       // ---------- 镜头
       const p = SAND.path(t, [
         [0, [0, 0, 12, 0, 0, 0]], [6.8, [0, 0, 12, 0, 0, 0]],
-        [9.5, [-1.6, 0.6, 9.6, 0, -0.2, 0]], [11.2, [0.9, 0.4, 9.0, 0, -0.1, 0]],
-        [14.6, [0.6, 0.25, 7.4, 0, 0, 0]],
-        [17.8, [0, 6.5, 19, 0, -1.2, 1]], [22.2, [3.2, 5.6, 18, 0, -1.2, 1]],
-        [24.9, [0, 0.15, 5.6, 0, 0, 0]],
+        [9.5, [-1.5, 0.4, 8.8, 0, -0.8, 0]], [11.2, [0.9, 0.3, 8.2, 0, -0.8, 0]],
+        [14.6, [0.5, 0.15, 7.2, 0, -0.8, 0]],
+        [17.8, [0, 6.2, 18.2, 0, -1.2, 0.5]], [22.2, [2.8, 5.4, 17.4, 0, -1.2, 0.5]],
+        [24.9, [0, -0.3, 5.4, 0, -0.8, 0]],
       ]);
       cam.position.set(p[0] + d.x * 3, p[1] + d.y * 3, p[2]);
       cam.lookAt(p[3] + d.x, p[4] + d.y, p[5]);
@@ -218,6 +226,12 @@
         starLight.intensity = 6 * sc;
       }
 
+      if (dcK) {
+        dcK.update(t);
+        scanRing.visible = false;
+        bloom.strength = (bgOn && t < T_BG_OUT ? 0.15 + 0.5 * R(t, 4, 6.6) : bgOn ? 0.12 : 0.65) + 0.9 * Math.exp(-Math.pow((t - 13.2) / 0.25, 2)) + 0.5 * Math.exp(-Math.pow((t - 4.05) / 0.2, 2));
+        composer.render(); return;
+      }
       // ---------- Logo 底板：红警式升起 7.0–8.6；22.0 后保持；25 后隐藏
       const inLogo = t >= 6.9 && t < 25;
       const tb = SAND.build(t, 7.0, 1.6), rb = SAND.build(t, 7.25, 1.6);
