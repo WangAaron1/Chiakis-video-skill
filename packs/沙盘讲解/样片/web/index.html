@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>哈基米 × Crossnode</title>
+<script type="importmap">
+{ "imports": { "three": "./lib/three/build/three.module.min.js", "three/addons/": "./lib/three/examples/jsm/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; overflow: hidden; }
+  #wrap { position: relative; margin: 0 auto; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: #07060d; overflow: hidden; }
+  #bar { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; box-sizing: border-box; }
+  #bar button { background: #222; color: #eee; border: 1px solid #444; padding: 6px 16px; cursor: pointer; }
+  #t3-seek { flex: 1; }
+  #t3-time { font: 13px Consolas, monospace; min-width: 300px; }
+  body.bare #bar { display: none; }
+</style>
+<script>window.T3_CONFIG = { fps: 24, start: 0, end: 30, holdTimeout: 25, audio: 'assets/voice/voice.wav', audioOffset: 0 };</script>
+</head>
+<body>
+<div id="wrap"><div id="stage"></div></div>
+<div id="bar"><button id="t3-play">播放</button><input id="t3-seek" type="range"><span id="t3-time"></span></div>
+<script src="engine.js"></script>
+<script src="lib/rs2k.js"></script>
+<script>
+  T3.hold(new Promise((res, rej) => { window.T3_FILM3D_OK = res; setTimeout(() => rej(new Error('film3d_boot.mjs did not load')), 20000); }));
+</script>
+<script type="module" src="lib/film3d_boot.mjs"></script>
+<script src="assets/voice/cues.js"></script>
+<script src="segments/sandtable.js"></script>
+<script src="segments/hakimi.js"></script>
+<script src="segments/overlay.js"></script>
+</body>
+</html>
